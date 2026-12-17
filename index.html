@@ -676,9 +676,9 @@ VIEWS.products = function (root) {
 VIEWS.import = function (root) {
   const body = h("div"); let wbk = null, aoa = [], hdr = [], map = {}, fname = "", ready = null;
   const FIELDS = [["code", "كود الصنف *"], ["name", "اسم الصنف *"], ["qty", "الكمية"], ["section", "القسم"], ["image", "رابط الصورة"], ["label", "رقم/تسمية الباركود"]];
-  const HINT = { code: /كود|رمز|رقم الصنف|item.?code|^code|sku|رقم المادة|المادة/i, name: /اسم|وصف|بيان|name|desc|item$/i, qty: /كمي|رصيد|مخزون|qty|quantity|stock|balance|عدد/i, section: /قسم|مجموع|فئة|مخزن|section|category|group|dept/i, image: /صور|image|photo|img|url/i, barcode: /باركود|بار كود|barcode|ean|upc|gtin/i, label: /^$/ };
+  const HINT = { barcode: /باركود|بار كود|barcode|\bean\b|upc|gtin/, code: /كود|رمز|رقم الصنف|رقم المادي?ه?|رقم المنتج|item.?code|^code$|sku|^الصنف$/, name: /اسم.*(صنف|ماده|منتج|بضاع)|^(الصنف|المنتج|البيان|الوصف)$|وصف|بيان|^name$|description|item.?name/, qty: /^(ال)?كميه$|رصيد|مخزون|^qty$|quantity|stock|balance|^الكميه الحاليه/, section: /مجموع|قسم|فئه|تصنيف|section|category|group|dept/, image: /صور|image|photo|img/, label: /^$/ };
   const numStr = v => { if (v == null || v === "") return ""; if (typeof v === "number") return Number.isInteger(v) ? v.toFixed(0) : String(v); return String(v).trim().replace(/\.0+$/, ""); };
-  function pick() { map = { bcs: [] }; hdr.forEach((t, i) => { t = String(t || ""); for (const k of ["barcode", "code", "name", "qty", "section", "image"]) { if (HINT[k].test(t)) { if (k === "barcode") map.bcs.push(i); else if (map[k] == null && !(k === "code" && /باركود|barcode/i.test(t))) map[k] = i; break; } } }); }
+  function pick() { map = { bcs: [] }; hdr.forEach((t0, i) => { const t = normAr(t0); if (/سالب|negative/.test(t) || /مخزن|warehouse/.test(t)) return; for (const k of ["barcode", "code", "name", "qty", "section", "image"]) { if (!HINT[k].test(t)) continue; if (k === "barcode") { map.bcs.push(i); return; } if (map[k] == null) { map[k] = i; return; } } }); }
   async function onFile(f) {
     if (!f) return; fname = f.name; body.replaceChildren(h("div", { class: "msg" }, "جاري قراءة الملف…"));
     try {
@@ -686,9 +686,10 @@ VIEWS.import = function (root) {
       sheetPick();
     } catch (e) { body.replaceChildren(h("div", { class: "msg e" }, "تعذر قراءة الملف: " + errMsg(e))); }
   }
+  const hdrKey = x => { const t = normAr(x); if (/سالب|negative|مخزن|warehouse/.test(t)) return ""; for (const k of ["barcode", "code", "name", "qty", "section", "image"]) if (HINT[k].test(t)) return k; return ""; };
   function sheetPick(name) {
     name = name || wbk.SheetNames[0]; const ws = wbk.Sheets[name];
-    aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "", blankrows: false }); let hi = aoa.findIndex(r => r.filter(x => x !== "").length >= 2); if (hi < 0) hi = 0; hdr = (aoa[hi] || []).map(x => String(x)); aoa = aoa.slice(hi + 1); pick(); drawMap(name);
+    aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "", blankrows: false }); let hi = 0, best = -1; aoa.slice(0, 80).forEach((r, ix) => { const sc = r.filter(x => x !== "" && /^(barcode|code|code|name|qty|section|image)$/.test(hdrKey(x))).length; if (sc > best) { best = sc; hi = ix; } }); if (best <= 0) { hi = aoa.findIndex(r => r.filter(x => x !== "").length >= 3); if (hi < 0) hi = 0; } hdr = (aoa[hi] || []).map(x => String(x)); aoa = aoa.slice(hi + 1); pick(); drawMap(name);
   }
   function colSel(val, multi) { const s = h("select", {}, h("option", { value: "" }, "— لا يوجد —"), ...hdr.map((t, i) => h("option", { value: i, selected: val === i }, (i + 1) + ". " + (t || "(بدون عنوان)")))); return s; }
   function drawMap(sheet) {
