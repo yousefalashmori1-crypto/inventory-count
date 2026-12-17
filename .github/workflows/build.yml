@@ -33,8 +33,11 @@ jobs:
           if "android.hardware.camera" not in s:
               add += '<uses-feature android:name="android.hardware.camera" android:required="false" />\n    '
           s = s.replace("<application", add + "<application", 1)
+          if "com.google.mlkit.vision.DEPENDENCIES" not in s:
+              s = s.replace("</application>", '<meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui"/>\n    </application>', 1)
           open(p, "w", encoding="utf-8").write(s)
           PY
+          sed -i 's/minSdkVersion = .*/minSdkVersion = 23/' android/variables.gradle
           for d in mipmap-mdpi:48 mipmap-hdpi:72 mipmap-xhdpi:96 mipmap-xxhdpi:144 mipmap-xxxhdpi:192; do
             n=${d%%:*}; sz=${d##*:}
             python3 -c "from PIL import Image; im=Image.open('icon-512.png').resize(($sz,$sz)); [im.save('android/app/src/main/res/$n/'+f) for f in ('ic_launcher.png','ic_launcher_round.png','ic_launcher_foreground.png')]" || true
