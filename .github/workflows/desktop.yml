@@ -38,4 +38,5 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "win-${{ github.run_number }}" inventory-count-windows.zip --title "Windows ${{ github.run_number }}" --notes "جرد المخزون لويندوز: فكي الضغط وشغلي InventoryCount.exe"
+        run: |
+          gh release create "win-${{ github.run_number }}" inventory-count-windows.zip --title "Windows ${{ github.run_number }}" --notes "جرد المخزون لويندوز - فكي الضغط وشغلي InventoryCount.exe"
