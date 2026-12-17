@@ -410,6 +410,13 @@ VIEWS.scan = function (root) {
   const box = h("div"), camBox = h("div", { class: "cam", id: "camv", style: "display:none" }), inp = h("input", { placeholder: "امسحي أو اكتبي الباركود / كود الصنف ثم Enter", inputmode: "text", autocomplete: "off", style: "font-size:18px" });
   const wsel = h("select", { onchange: () => LS.set("inv_ws_" + S.sid, wsel.value) }, h("option", { value: "" }, "القسم الذي أجرد فيه (اختياري)"), ...S.secs.map(s => h("option", { value: s.id }, s.name)));
   wsel.value = LS.get("inv_ws_" + S.sid, "");
+  const sres = h("div"), sin = h("input", { placeholder: "🔎 بحث بالاسم أو الكود", oninput: () => doSearch() });
+  function doSearch() {
+    const t = normAr(sin.value); if (t.length < 2) { sres.replaceChildren(); return; }
+    const parts = t.split(" "); const out = [];
+    for (const p of CAT.prods.values()) { if (p.active === false) continue; const hay = normAr(p.name + " " + p.product_code + " " + (p._bc || []).join(" ")); if (parts.every(x => hay.includes(x))) { out.push(p); if (out.length >= 25) break; } }
+    sres.replaceChildren(out.length ? h("div", { class: "card", style: "padding:4px 10px;max-height:300px;overflow:auto;margin:6px 0" }, out.map(p => h("div", { class: "item", style: "cursor:pointer", onclick: () => { sin.value = ""; sres.replaceChildren(); lookup(p.product_code); } }, p.image_url ? h("img", { src: p.image_url, loading: "lazy" }) : null, h("div", { class: "grow" }, h("div", {}, p.name), h("div", { class: "mut" }, "كود: " + p.product_code))))) : h("div", { class: "mut", style: "margin:6px 0" }, CAT.ready ? "لا توجد نتائج" : "الأصناف لم تُحمّل بعد"));
+  }
   const camBtn = h("button", { class: "b", onclick: toggleCam }, "📷 تشغيل الكاميرا");
   async function toggleCam() {
     if (camOn) { await stopCam(); camOn = false; camBox.style.display = "none"; camBtn.textContent = "📷 تشغيل الكاميرا"; return; }
@@ -464,7 +471,7 @@ VIEWS.scan = function (root) {
     const mineOps = Q.filter(o => o.sid === S.sid).slice(-8).reverse();
     rec.replaceChildren(h("div", { class: "t" }, "آخر عملياتي"), mineOps.length ? mineOps.map(o => h("div", { class: "item" }, h("div", { class: "grow" }, o.name || "—"), h("b", {}, "+" + nf(o.qty)), h("span", { class: "pill " + (o.st === "d" ? "match" : o.st === "f" ? "short" : "") }, o.st === "d" ? "تم" : o.st === "f" ? "فشل: " + (o.err || "") : "بانتظار المزامنة"), o.st === "f" ? h("button", { class: "b sm s", onclick: () => { o.st = "p"; saveQ(); syncQ().then(drawRecent); } }, "إعادة") : null)) : h("div", { class: "mut" }, "لا توجد عمليات بعد"));
   }
-  root.append(h("div", { class: "card" }, !active ? h("div", { class: "msg e" }, "الجرد حالياً: " + STATUS_AR[ses.status] + " — لا يمكن إدخال جرد.") : null, h("div", { class: "row" }, camBtn), camBox, h("div", { style: "margin-top:10px" }, inp), h("div", { style: "margin-top:8px" }, wsel)), box, rec);
+  root.append(h("div", { class: "card" }, !active ? h("div", { class: "msg e" }, "الجرد حالياً: " + STATUS_AR[ses.status] + " — لا يمكن إدخال جرد.") : null, h("div", { class: "row" }, camBtn), camBox, h("div", { style: "margin-top:10px" }, inp), h("div", { style: "margin-top:8px" }, sin), sres, h("div", { style: "margin-top:8px" }, wsel)), box, rec);
   drawRecent(); setTimeout(() => inp.focus(), 100);
   window.__onData = () => { if (curSession() && curSession().status !== ses.status) render(); };
 };
