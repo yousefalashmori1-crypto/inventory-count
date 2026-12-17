@@ -1,0 +1,6 @@
+{
+  "appId": "com.hawaa.inventorycount",
+  "appName": "جرد المخزون",
+  "webDir": "www",
+  "plugins": { "CapacitorHttp": { "enabled": false } }
+}
