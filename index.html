@@ -717,8 +717,17 @@ VIEWS.products = function (root) {
     const c = h("input", { placeholder: "رقم الصنف" }), n = h("input", { placeholder: "اسم الصنف" }), b = h("input", { placeholder: "باركود (يمكن عدة باركودات مفصولة بفاصلة)" }), qy = h("input", { type: "number", placeholder: "كمية النظام", value: 0 }), s = secSel("", "بدون قسم");
     const m = modal([h("div", { class: "t" }, "صنف جديد"), c, n, b, qy, s, h("button", { class: "b big", style: "margin-top:10px", onclick: async () => { try { const p = await q(sb.from("products").insert({ product_code: c.value.trim(), name: n.value.trim(), system_qty: Number(qy.value || 0), orig_qty: Number(qy.value || 0), section_id: s.value || null }).select().single()); const bcs = b.value.split(/[,،\s]+/).filter(Boolean); if (bcs.length) await q(sb.from("product_barcodes").insert(bcs.map(x => ({ product_id: p.id, barcode: x })))); m.close(); await loadCatalog(true); draw(); toast("تمت الإضافة (يدخل الجرد في الجلسات التي تبدأ بعد الآن)"); } catch (e) { toast(errMsg(e), "e"); } } }, "إضافة")]);
   }
+  async function delAll() {
+    try {
+      if (S.sessions.length) { toast("احذفي جلسات الجرد أولاً (من «جلسات الجرد») ثم أعيدي المحاولة", "e"); return; }
+      if (!await rpc("has_delete_code")) { if (!await setDelCode()) return; }
+      if (!await ask("سيتم حذف كل الأصناف (" + nf(CAT.prods.size) + " صنف) وباركوداتها نهائياً. بعدها ترفعين ملف الأصناف الجديد. متأكدة؟", { danger: true, ok: "نعم، تابعي" })) return;
+      const code = await askText("اكتبي رمز الحذف للتأكيد:", { required: true, type: "password", ok: "حذف نهائي" }); if (!code) return;
+      const r = await rpc("delete_all_products", { p_code: code }); await loadCatalog(true); draw(); toast("تم حذف " + nf(r.deleted) + " صنف");
+    } catch (e) { toast(errMsg(e), "e"); }
+  }
   const cnt = h("span", { class: "mut" });
-  root.append(h("div", { class: "row" }, h("div", { class: "t grow" }, "كتالوج الأصناف"), cnt, h("button", { class: "b", onclick: addProd }, "＋ صنف")), h("div", { class: "card" }, ti), h("div", { class: "card", style: "padding:0" }, box)); draw();
+  root.append(h("div", { class: "row" }, h("div", { class: "t grow" }, "كتالوج الأصناف"), cnt, h("button", { class: "b", onclick: addProd }, "＋ صنف"), h("button", { class: "b d", onclick: delAll }, "🗑 حذف كل الأصناف")), h("div", { class: "card" }, ti), h("div", { class: "card", style: "padding:0" }, box)); draw();
 };
 
 /* ---------- استيراد Excel ---------- */
