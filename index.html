@@ -403,6 +403,20 @@ async function startCam(elId, onCode) {
 }
 async function stopCam() { if (scanner) { const s = scanner; scanner = null; try { await s.stop(); } catch (e) {} try { s.clear(); } catch (e) {} } }
 
+/* ---------- تصحيح جردي أنا ---------- */
+async function correctMine(pid, name, after) {
+  try {
+    if (pendingOps().length) await syncQ();
+    if (pendingOps().length) { toast("توجد عمليات لم تُرسل بعد. اتصلي بالإنترنت ثم أعيدي المحاولة", "e"); return; }
+    const rows = await q(sb.from("count_details").select("qty").eq("session_id", S.sid).eq("product_id", pid).eq("user_id", S.profile.id));
+    const mine = rows.reduce((a, b) => a + Number(b.qty), 0);
+    const v = await askText("«" + name + "»\nالكمية التي جردتِها أنتِ حالياً: " + nf(mine) + "\nاكتبي الكمية الصحيحة (اكتبي 0 لإلغاء جردك لهذا الصنف):", { required: true, type: "number", inputmode: "decimal", value: String(mine), ok: "تعديل" });
+    if (v == null) return; const n = Number(v); if (!isFinite(n) || n < 0) { toast("كمية غير صحيحة", "e"); return; }
+    const r = await rpc("correct_my_count", { p_session: S.sid, p_product: pid, p_my_new: n, p_reason: null });
+    toast(r.changed ? "✔ تم تعديل جردك إلى " + nf(n) : "لا يوجد تغيير"); if (after) after();
+  } catch (e) { toast(errMsg(e), "e"); }
+}
+
 /* ---------- صفحة الجرد (المسح) ---------- */
 VIEWS.scan = function (root) {
   const ses = curSession();
@@ -448,7 +462,7 @@ VIEWS.scan = function (root) {
     const qIn = h("input", { type: "number", inputmode: "decimal", value: qty, placeholder: "أو اكتبي الكمية يدوياً", style: "text-align:center", oninput: e => { qty = e.target.value; const tt = $("#newtot"); if (tt) tt.textContent = nf(total + Number(qty || 0)); const qd = $("#qd"); if (qd) qd.textContent = qty || "0"; } });
     box.replaceChildren(
       others.length ? h("div", { class: "alert" }, h("b", {}, "⚠ هذا الصنف تم جرده سابقاً من موظف آخر"), ...others.map(c => h("div", {}, "• " + c.name + ": " + nf(c.qty) + " (" + dt(c.last_at) + ")")), h("div", { class: "mut" }, "الإجمالي الحالي: " + nf(total) + " — الكمية الجديدة تُضاف عليه ولا تحل محله.")) : null,
-      mine && !others.length ? h("div", { class: "alert" }, "⚠ سبق أن جردتِ هذا الصنف: " + nf(mine.qty)) : null,
+      mine ? h("div", { class: "alert" }, "⚠ سبق أن جردتِ هذا الصنف: " + nf(mine.qty) + " ", h("button", { class: "b sm s", onclick: () => correctMine(p.id, p.name, () => lookup(cur.code)) }, "✏ تعديل جردي")) : null,
       r.state && r.state.recount ? h("div", { class: "alert e" }, "🔁 مطلوب إعادة جرد لهذا الصنف") : null,
       h("div", { class: "card" },
         h("div", { class: "item", style: "border:0" }, p.image ? h("img", { src: p.image, loading: "lazy" }) : h("div", { style: "width:56px;height:56px;border-radius:10px;background:var(--bd)" }), h("div", { class: "grow" }, h("div", { class: "t" }, p.name), h("div", { class: "mut" }, "رقم الصنف: " + p.code + (p.section ? " · " + p.section : "")), r.matched_barcode ? h("div", { class: "mut" }, "الباركود الممسوح: " + r.matched_barcode) : null)),
@@ -471,7 +485,7 @@ VIEWS.scan = function (root) {
   const rec = h("div", { class: "card" });
   function drawRecent() {
     const mineOps = Q.filter(o => o.sid === S.sid).slice(-8).reverse();
-    rec.replaceChildren(h("div", { class: "t" }, "آخر عملياتي"), mineOps.length ? mineOps.map(o => h("div", { class: "item" }, h("div", { class: "grow" }, o.name || "—"), h("b", {}, "+" + nf(o.qty)), h("span", { class: "pill " + (o.st === "d" ? "match" : o.st === "f" ? "short" : "") }, o.st === "d" ? "تم" : o.st === "f" ? "فشل: " + (o.err || "") : "بانتظار المزامنة"), o.st === "f" ? h("button", { class: "b sm s", onclick: () => { o.st = "p"; saveQ(); syncQ().then(drawRecent); } }, "إعادة") : null)) : h("div", { class: "mut" }, "لا توجد عمليات بعد"));
+    rec.replaceChildren(h("div", { class: "t" }, "آخر عملياتي"), mineOps.length ? mineOps.map(o => h("div", { class: "item" }, h("div", { class: "grow" }, o.name || "—"), h("b", {}, "+" + nf(o.qty)), h("span", { class: "pill " + (o.st === "d" ? "match" : o.st === "f" ? "short" : "") }, o.st === "d" ? "تم" : o.st === "f" ? "فشل: " + (o.err || "") : "بانتظار المزامنة"), o.st === "f" ? h("button", { class: "b sm s", onclick: () => { o.st = "p"; saveQ(); syncQ().then(drawRecent); } }, "إعادة") : null, o.st === "d" ? h("button", { class: "b sm s", onclick: () => correctMine(o.pid, o.name || "", drawRecent) }, "✏ تعديل") : null)) : h("div", { class: "mut" }, "لا توجد عمليات بعد"));
   }
   root.append(h("div", { class: "card" }, !active ? h("div", { class: "msg e" }, "الجرد حالياً: " + STATUS_AR[ses.status] + " — لا يمكن إدخال جرد.") : null, h("div", { class: "row" }, camBtn), camBox, h("div", { style: "margin-top:10px" }, inp), h("div", { style: "margin-top:8px" }, sin), sres), box, rec);
   drawRecent(); setTimeout(() => inp.focus(), 100);
@@ -483,9 +497,9 @@ VIEWS.mine = async function (root) {
   const body = h("div", { class: "card" }, "جاري التحميل…"); root.append(h("div", { class: "t" }, "أصناف جردتها"), body);
   try {
     const rows = await q(sb.from("count_details").select("product_id,qty,ops,last_at").eq("session_id", S.sid).eq("user_id", S.profile.id).order("last_at", { ascending: false }).limit(500));
-    const by = new Map(); rows.forEach(r => { const o = by.get(r.product_id) || { p: (CAT.prods.get(r.product_id) ? { name: CAT.prods.get(r.product_id).name, product_code: CAT.prods.get(r.product_id).product_code, image_url: CAT.prods.get(r.product_id).image_url } : null), qty: 0, ops: 0, at: r.last_at }; o.qty += Number(r.qty); o.ops += r.ops || 0; if (r.last_at > o.at) o.at = r.last_at; by.set(r.product_id, o); });
+    const by = new Map(); rows.forEach(r => { const o = by.get(r.product_id) || { pid: r.product_id, p: (CAT.prods.get(r.product_id) ? { name: CAT.prods.get(r.product_id).name, product_code: CAT.prods.get(r.product_id).product_code, image_url: CAT.prods.get(r.product_id).image_url } : null), qty: 0, ops: 0, at: r.last_at }; o.qty += Number(r.qty); o.ops += r.ops || 0; if (r.last_at > o.at) o.at = r.last_at; by.set(r.product_id, o); });
     const list = [...by.values()], pieces = list.reduce((a, b) => a + b.qty, 0);
-    body.replaceChildren(h("div", { class: "sum" }, h("div", {}, "أصناف مختلفة", h("b", {}, list.length)), h("div", {}, "إجمالي القطع", h("b", {}, nf(pieces)))), ...list.map(o => h("div", { class: "item" }, o.p && o.p.image_url ? h("img", { src: o.p.image_url, loading: "lazy" }) : null, h("div", { class: "grow" }, h("div", {}, o.p ? o.p.name : "—"), h("div", { class: "mut" }, (o.p ? o.p.product_code : "") + " · " + dt(o.at))), h("b", {}, nf(o.qty)))));
+    body.replaceChildren(h("div", { class: "sum" }, h("div", {}, "أصناف مختلفة", h("b", {}, list.length)), h("div", {}, "إجمالي القطع", h("b", {}, nf(pieces)))), ...list.map(o => h("div", { class: "item" }, o.p && o.p.image_url ? h("img", { src: o.p.image_url, loading: "lazy" }) : null, h("div", { class: "grow" }, h("div", {}, o.p ? o.p.name : "—"), h("div", { class: "mut" }, (o.p ? o.p.product_code : "") + " · " + dt(o.at))), h("b", {}, nf(o.qty)), h("button", { class: "b s sm", onclick: () => correctMine(o.pid, o.p ? o.p.name : "", () => render()) }, "✏ تعديل"))));
     if (!list.length) body.textContent = "لم تجردي أي صنف بعد.";
   } catch (e) { body.textContent = errMsg(e); }
 };
