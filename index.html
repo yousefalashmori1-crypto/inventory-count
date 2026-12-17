@@ -401,10 +401,15 @@ async function startCam(elId, onCode) {
   await stopCam(); torchOn = false;
   const F = window.Html5QrcodeSupportedFormats;
   scanner = new Html5Qrcode(elId, { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE], useBarCodeDetectorIfSupported: true, experimentalFeatures: { useBarCodeDetectorIfSupported: true }, verbose: false });
-  const cfg = { fps: 20, disableFlip: true, qrbox: (w, hh) => ({ width: Math.floor(w * 0.9), height: Math.floor(Math.min(hh * 0.5, 170)) }) };
-  const cons = { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: "continuous" }] };
-  let last = "", cnt = 0;
-  await scanner.start(cons, cfg, (c, res) => { try { const fn = res && res.result && res.result.format && res.result.format.formatName; if (/EAN|UPC/.test(fn || "") && !eanOk(c)) return; } catch (e) {} if (c === last) cnt++; else { last = c; cnt = 1; } if (cnt >= 1) onCode(c); }, () => {});
+  const cb = (c, res) => { try { const fn = res && res.result && res.result.format && res.result.format.formatName; if (/EAN|UPC/.test(fn || "") && !eanOk(c)) return; } catch (e) {} onCode(c); };
+  const base = { fps: 20, disableFlip: true, qrbox: (w, hh) => ({ width: Math.floor(w * 0.9), height: Math.floor(Math.min(hh * 0.5, 170)) }) };
+  try {
+    await scanner.start({ facingMode: "environment" }, Object.assign({}, base, { videoConstraints: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: "continuous" }] } }), cb, () => {});
+  } catch (e1) {
+    try { await stopCam(); } catch (e) {}
+    scanner = new Html5Qrcode(elId, { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE], useBarCodeDetectorIfSupported: true, verbose: false });
+    await scanner.start({ facingMode: "environment" }, base, cb, () => {});
+  }
 }
 async function toggleTorch() { if (!scanner) return false; try { torchOn = !torchOn; await scanner.applyVideoConstraints({ advanced: [{ torch: torchOn }] }); return torchOn; } catch (e) { torchOn = false; toast("الفلاش غير مدعوم على هذا الجهاز", "e"); return false; } }
 async function stopCam() { if (scanner) { const s = scanner; scanner = null; try { await s.stop(); } catch (e) {} try { s.clear(); } catch (e) {} } }
