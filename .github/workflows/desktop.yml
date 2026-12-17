@@ -1,0 +1,41 @@
+name: Build Windows App
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Prepare desktop app
+        run: |
+          mkdir -p desk && cp index.html icon-512.png desk/
+          cat > desk/package.json <<'JSON'
+          { "name": "inventory-count-desktop", "version": "1.0.0", "main": "main.js", "productName": "InventoryCount" }
+          JSON
+          cat > desk/main.js <<'JS'
+          const { app, BrowserWindow, session } = require("electron");
+          const path = require("path");
+          function create() {
+            session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(perm === "media" || perm === "clipboard-sanitized-write"));
+            session.defaultSession.setPermissionCheckHandler(() => true);
+            const win = new BrowserWindow({ width: 1200, height: 850, title: "جرد المخزون", autoHideMenuBar: true, icon: path.join(__dirname, "icon-512.png") });
+            win.loadFile(path.join(__dirname, "index.html"));
+          }
+          app.whenReady().then(create);
+          app.on("window-all-closed", () => app.quit());
+          JS
+      - name: Package
+        run: |
+          npx --yes @electron/packager@18 desk InventoryCount --platform=win32 --arch=x64 --out=out --overwrite
+          cd out && zip -r ../inventory-count-windows.zip InventoryCount-win32-x64
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "win-${{ github.run_number }}" inventory-count-windows.zip --title "Windows ${{ github.run_number }}" --notes "جرد المخزون لويندوز: فكي الضغط وشغلي InventoryCount.exe"
