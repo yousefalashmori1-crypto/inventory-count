@@ -395,12 +395,18 @@ async function afterLogin() {
 
 /* ---------- ماسح الباركود (الكاميرا) ---------- */
 let scanner = null;
+const eanOk = c => { if (!/^\d+$/.test(c)) return true; const L = c.length; if (![8, 12, 13].includes(L)) return true; const d = c.split("").map(Number), chk = d.pop(); let s = 0; d.reverse().forEach((x, k) => { s += x * (k % 2 === 0 ? 3 : 1); }); return (10 - s % 10) % 10 === chk; };
+let torchOn = false;
 async function startCam(elId, onCode) {
-  await stopCam();
+  await stopCam(); torchOn = false;
   const F = window.Html5QrcodeSupportedFormats;
-  scanner = new Html5Qrcode(elId, { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE, F.CODABAR], experimentalFeatures: { useBarCodeDetectorIfSupported: true }, verbose: false });
-  await scanner.start({ facingMode: "environment" }, { fps: 12, qrbox: (w, hh) => ({ width: Math.floor(Math.min(w * .92, 380)), height: Math.floor(Math.min(hh * .6, 190)) }) }, c => onCode(c), () => {});
+  scanner = new Html5Qrcode(elId, { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128, F.CODE_39, F.ITF, F.QR_CODE], useBarCodeDetectorIfSupported: true, experimentalFeatures: { useBarCodeDetectorIfSupported: true }, verbose: false });
+  const cfg = { fps: 20, disableFlip: true, qrbox: (w, hh) => ({ width: Math.floor(w * 0.9), height: Math.floor(Math.min(hh * 0.5, 170)) }) };
+  const cons = { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: "continuous" }] };
+  let last = "", cnt = 0;
+  await scanner.start(cons, cfg, (c, res) => { try { const fn = res && res.result && res.result.format && res.result.format.formatName; if (/EAN|UPC/.test(fn || "") && !eanOk(c)) return; } catch (e) {} if (c === last) cnt++; else { last = c; cnt = 1; } if (cnt >= 1) onCode(c); }, () => {});
 }
+async function toggleTorch() { if (!scanner) return false; try { torchOn = !torchOn; await scanner.applyVideoConstraints({ advanced: [{ torch: torchOn }] }); return torchOn; } catch (e) { torchOn = false; toast("الفلاش غير مدعوم على هذا الجهاز", "e"); return false; } }
 async function stopCam() { if (scanner) { const s = scanner; scanner = null; try { await s.stop(); } catch (e) {} try { s.clear(); } catch (e) {} } }
 
 /* ---------- تصحيح جردي أنا ---------- */
@@ -417,6 +423,11 @@ async function correctMine(pid, name, after) {
   } catch (e) { toast(errMsg(e), "e"); }
 }
 
+function diffBox(sys, tot) {
+  const d = Number(tot) - Number(sys); const col = d === 0 ? "ok" : d > 0 ? "wn" : "bad";
+  const txt = d === 0 ? "✅ مطابق للنظام" : d > 0 ? "⬆ زيادة " + nf(d) + " عن النظام" : "⬇ نقص " + nf(-d) + " عن النظام";
+  return h("div", { id: "dbox", style: "margin:8px 0;padding:10px;border-radius:12px;text-align:center;font-weight:800;font-size:20px;border:2px solid var(--" + col + ");color:var(--" + col + ")" }, txt);
+}
 /* ---------- صفحة الجرد (المسح) ---------- */
 VIEWS.scan = function (root) {
   const ses = curSession();
@@ -433,13 +444,14 @@ VIEWS.scan = function (root) {
     for (const p of CAT.prods.values()) { if (p.active === false) continue; const hay = normAr(p.name + " " + p.product_code + " " + (p._bc || []).join(" ")); if (parts.every(x => hay.includes(x))) { out.push(p); if (out.length >= 25) break; } }
     sres.replaceChildren(out.length ? h("div", { class: "card", style: "padding:4px 10px;max-height:300px;overflow:auto;margin:6px 0" }, out.map(p => h("div", { class: "item", style: "cursor:pointer", onclick: () => { sin.value = ""; sres.replaceChildren(); lookup(p.product_code); } }, p.image_url ? h("img", { src: p.image_url, loading: "lazy" }) : null, h("div", { class: "grow" }, h("div", {}, p.name), h("div", { class: "mut" }, "رقم الصنف: " + p.product_code))))) : h("div", { class: "mut", style: "margin:6px 0" }, CAT.ready ? "لا توجد نتائج" : "الأصناف لم تُحمّل بعد"));
   }
-  const camBtn = h("button", { class: "b", onclick: toggleCam }, "📷 تشغيل الكاميرا");
+  const camBtn = h("button", { class: "b", onclick: () => { LS.set("inv_cam", !camOn); toggleCam(); } }, "📷 تشغيل الكاميرا"), torchBtn = h("button", { class: "b s", style: "display:none", onclick: async e => { const on = await toggleTorch(); e.target.textContent = on ? "🔦 إطفاء الفلاش" : "🔦 فلاش"; } }, "🔦 فلاش");
   async function toggleCam() {
-    if (camOn) { await stopCam(); camOn = false; camBox.style.display = "none"; camBtn.textContent = "📷 تشغيل الكاميرا"; return; }
-    camBox.style.display = ""; camBtn.textContent = "⏹ إيقاف الكاميرا";
-    try { await startCam("camv", c => { const n = Date.now(); if (c === lastCode && n - lastAt < 2500) return; lastCode = c; lastAt = n; lookup(c, true); }); camOn = true; }
-    catch (e) { camBox.style.display = "none"; camBtn.textContent = "📷 تشغيل الكاميرا"; toast("تعذر تشغيل الكاميرا: " + errMsg(e) + " (تأكدي من السماح بالكاميرا، وأن الرابط https)", "e"); }
+    if (camOn) { await stopCam(); camOn = false; camBox.style.display = "none"; camBtn.textContent = "📷 تشغيل الكاميرا"; torchBtn.style.display = "none"; return; }
+    camBox.style.display = ""; camBtn.textContent = "⏹ إيقاف الكاميرا"; torchBtn.style.display = "";
+    try { await startCam("camv", c => { const n = Date.now(); if (busy || cur) return; if (c === lastCode && n - lastAt < 2500) return; lastCode = c; lastAt = n; lookup(c, true); }); camOn = true; }
+    catch (e) { camBox.style.display = "none"; camBtn.textContent = "📷 تشغيل الكاميرا"; torchBtn.style.display = "none"; toast("تعذر تشغيل الكاميرا: " + errMsg(e) + " (تأكدي من السماح بالكاميرا)", "e"); }
   }
+  const camAgain = () => { if (LS.get("inv_cam", false) && !camOn) toggleCam(); };
   inp.onkeydown = e => { if (e.key === "Enter") { const v = inp.value.trim(); inp.value = ""; if (v) lookup(v); } };
   async function lookup(code, fromCam) {
     if (busy) return; busy = true; code = String(code).trim();
@@ -449,8 +461,7 @@ VIEWS.scan = function (root) {
       try { r = S.online ? await rpc("lookup_item", { p_session: S.sid, p_code: code }) : localLookup(code); } catch (e) { if (isNet(e)) r = localLookup(code); else throw e; }
       if (!r.found) { beep(false); cur = null; qty = ""; box.replaceChildren(h("div", { class: "alert e" }, h("b", {}, "❌ الباركود غير موجود في النظام"), h("div", { class: "mut" }, code))); return; }
       beep(true); if (navigator.vibrate) navigator.vibrate(60);
-      cur = { r, code, ts: Date.now() }; qty = ""; draw();
-      if (fromCam) { /* تبقى الكاميرا شغالة */ }
+      cur = { r, code, ts: Date.now() }; qty = ""; if (camOn) await toggleCam(); draw(); window.scrollTo({ top: 0 }); box.scrollIntoView({ block: "start" });
     } catch (e) { toast(errMsg(e), "e"); } finally { busy = false; }
   }
   function draw() {
@@ -459,7 +470,7 @@ VIEWS.scan = function (root) {
     const total = Number(st.total || 0), add = Number(qty || 0);
     const sess = ses;
     const pad = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"].map(k => h("button", { onclick: () => { if (k === "⌫") qty = qty.slice(0, -1); else if (k === "." && (qty.includes(".") || !qty)) { if (!qty) qty = "0."; } else if (qty.length < 7) qty += k; draw(); } }, k));
-    const qIn = h("input", { type: "number", inputmode: "decimal", value: qty, placeholder: "أو اكتبي الكمية يدوياً", style: "text-align:center", oninput: e => { qty = e.target.value; const tt = $("#newtot"); if (tt) tt.textContent = nf(total + Number(qty || 0)); const qd = $("#qd"); if (qd) qd.textContent = qty || "0"; } });
+    const qIn = h("input", { type: "number", inputmode: "decimal", value: qty, placeholder: "أو اكتبي الكمية يدوياً", style: "text-align:center", oninput: e => { qty = e.target.value; const tt = $("#newtot"); if (tt) tt.textContent = nf(total + Number(qty || 0)); const qd = $("#qd"); if (qd) qd.textContent = qty || "0"; const db = $("#dbox"); if (db) db.replaceWith(diffBox(r.system_qty, total + Number(qty || 0))); } });
     box.replaceChildren(
       others.length ? h("div", { class: "alert" }, h("b", {}, "⚠ هذا الصنف تم جرده سابقاً من موظف آخر"), ...others.map(c => h("div", {}, "• " + c.name + ": " + nf(c.qty) + " (" + dt(c.last_at) + ")")), h("div", { class: "mut" }, "الإجمالي الحالي: " + nf(total) + " — الكمية الجديدة تُضاف عليه ولا تحل محله.")) : null,
       mine ? h("div", { class: "alert" }, "⚠ سبق أن جردتِ هذا الصنف: " + nf(mine.qty) + " ", h("button", { class: "b sm s", onclick: () => correctMine(p.id, p.name, () => lookup(cur.code)) }, "✏ تعديل جردي")) : null,
@@ -468,8 +479,8 @@ VIEWS.scan = function (root) {
         h("div", { class: "item", style: "border:0" }, p.image ? h("img", { src: p.image, loading: "lazy" }) : h("div", { style: "width:56px;height:56px;border-radius:10px;background:var(--bd)" }), h("div", { class: "grow" }, h("div", { class: "t" }, p.name), h("div", { class: "mut" }, "رقم الصنف: " + p.code + (p.section ? " · " + p.section : "")), r.matched_barcode ? h("div", { class: "mut" }, "الباركود الممسوح: " + r.matched_barcode) : null)),
         (r.barcodes || []).length > 1 ? h("div", { class: "mut" }, "كل الباركودات: " + r.barcodes.join(" ، ")) : null,
         h("div", { class: "sum" }, h("div", {}, "كمية النظام", h("b", {}, nf(r.system_qty))), h("div", {}, "المجرود سابقاً", h("b", {}, nf(total))), h("div", {}, "الكمية الجديدة", h("b", { id: "qd" }, qty || "0")), h("div", {}, "الإجمالي بعد الإضافة", h("b", { id: "newtot" }, nf(total + add)))),
-        h("div", { class: "qty" }, qty || "0"), h("div", { class: "pad" }, pad), qIn,
-        h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "b big grow", onclick: save }, "✔ حفظ وإضافة"), h("button", { class: "b g big", onclick: () => { cur = null; qty = ""; draw(); } }, "إلغاء")),
+        diffBox(r.system_qty, total + add), h("div", { class: "qty" }, qty || "0"), h("div", { class: "pad" }, pad), qIn,
+        h("div", { class: "row", style: "margin-top:10px" }, h("button", { class: "b big grow", onclick: save }, "✔ حفظ وإضافة"), h("button", { class: "b g big", onclick: () => { cur = null; qty = ""; draw(); camAgain(); } }, "إلغاء")),
         h("div", { class: "row", style: "margin-top:8px" }, [1, 5, 10, 12].map(n => h("button", { class: "b s sm", onclick: () => { qty = String(Number(qty || 0) + n); draw(); } }, "+" + n)), h("button", { class: "b s sm", onclick: () => { qty = ""; draw(); } }, "تصفير")),
         isMgr() || (r.counters || []).length ? h("button", { class: "b s sm", style: "margin-top:8px", onclick: () => details(r) }, "تفاصيل الجرد السابق") : null));
   }
@@ -478,7 +489,7 @@ VIEWS.scan = function (root) {
     const n = Number(qty); if (!cur || !qty || !isFinite(n) || n <= 0) { toast("أدخلي كمية صحيحة أكبر من صفر", "e"); return; }
     const r = cur.r, op = { id: uid(), sid: S.sid, pid: r.product.id, bc: r.matched_barcode || cur.code, qty: n, dev: S.device, ws: null, st: "p", name: r.product.name, t: Date.now(), by: S.profile.id };
     S.recent.unshift({ name: op.name, qty: n, t: op.t, id: op.id }); S.recent = S.recent.slice(0, 15);
-    cur = null; qty = ""; draw(); drawRecent(); toast("✔ تم حفظ " + nf(n) + " — " + op.name);
+    cur = null; qty = ""; draw(); drawRecent(); camAgain(); toast("✔ تم حفظ " + nf(n) + " — " + op.name);
     const p = enqueue(op); inp.focus();
     p.then(drawRecent);
   }
@@ -487,7 +498,7 @@ VIEWS.scan = function (root) {
     const mineOps = Q.filter(o => o.sid === S.sid).slice(-8).reverse();
     rec.replaceChildren(h("div", { class: "t" }, "آخر عملياتي"), mineOps.length ? mineOps.map(o => h("div", { class: "item" }, h("div", { class: "grow" }, o.name || "—"), h("b", {}, "+" + nf(o.qty)), h("span", { class: "pill " + (o.st === "d" ? "match" : o.st === "f" ? "short" : "") }, o.st === "d" ? "تم" : o.st === "f" ? "فشل: " + (o.err || "") : "بانتظار المزامنة"), o.st === "f" ? h("button", { class: "b sm s", onclick: () => { o.st = "p"; saveQ(); syncQ().then(drawRecent); } }, "إعادة") : null, o.st === "d" ? h("button", { class: "b sm s", onclick: () => correctMine(o.pid, o.name || "", drawRecent) }, "✏ تعديل") : null)) : h("div", { class: "mut" }, "لا توجد عمليات بعد"));
   }
-  root.append(h("div", { class: "card" }, !active ? h("div", { class: "msg e" }, "الجرد حالياً: " + STATUS_AR[ses.status] + " — لا يمكن إدخال جرد.") : null, h("div", { class: "row" }, camBtn), camBox, h("div", { style: "margin-top:10px" }, inp), h("div", { style: "margin-top:8px" }, sin), sres), box, rec);
+  root.append(h("div", { class: "card" }, !active ? h("div", { class: "msg e" }, "الجرد حالياً: " + STATUS_AR[ses.status] + " — لا يمكن إدخال جرد.") : null, h("div", { class: "row" }, camBtn, torchBtn), camBox, h("div", { style: "margin-top:10px" }, inp), h("div", { style: "margin-top:8px" }, sin), sres), box, rec);
   drawRecent(); setTimeout(() => inp.focus(), 100);
   window.__onData = () => { if (curSession() && curSession().status !== ses.status) render(); };
 };
