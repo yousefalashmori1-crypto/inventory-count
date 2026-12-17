@@ -17,7 +17,7 @@ jobs:
         run: |
           mkdir -p desk && cp index.html icon-512.png desk/
           cat > desk/package.json <<'JSON'
-          { "name": "inventory-count-desktop", "version": "1.0.0", "main": "main.js", "productName": "InventoryCount" }
+          { "name": "inventory-count-desktop", "version": "1.0.0", "main": "main.js", "productName": "InventoryCount", "author": "inventory", "description": "Inventory count" }
           JSON
           cat > desk/main.js <<'JS'
           const { app, BrowserWindow, session } = require("electron");
@@ -33,7 +33,7 @@ jobs:
           JS
       - name: Package
         run: |
-          npx --yes @electron/packager@18 desk InventoryCount --platform=win32 --arch=x64 --out=out --overwrite
+          npx --yes @electron/packager@18 desk InventoryCount --electron-version=31.7.7 --platform=win32 --arch=x64 --out=out --overwrite
           cd out && zip -r ../inventory-count-windows.zip InventoryCount-win32-x64
       - name: Release
         env:
